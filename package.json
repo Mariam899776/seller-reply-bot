@@ -1,0 +1,8 @@
+{
+  "name": "seller-reply-bot",
+  "version": "1.0.0",
+  "description": "Egyptian Arabic reply bot for Instagram/Facebook sellers. Answers price, size, delivery questions and logs orders.",
+  "main": "src/server.js",
+  "scripts": { "start": "node src/server.js", "test": "node --test test/bot.test.js", "chat": "node src/cli.js" },
+  "license": "MIT"
+}
