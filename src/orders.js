@@ -94,10 +94,10 @@ function saveOrder(o) {
 }
 
 function setStatus(id, status) {
-  if (!STATUSES.includes(status)) return { error: 'حالة غير معروفة.' };
+  if (!STATUSES.includes(status)) return { error: 'Unknown status.' };
   const rows = readAll();
   const row = rows.find(o => o.id === id);
-  if (!row) return { error: 'الأوردر مش موجود.' };
+  if (!row) return { error: 'Order not found.' };
   row.status = status;
   writeAll(rows);
   return { order: row };
@@ -106,7 +106,7 @@ function setStatus(id, status) {
 function remove(id) {
   const rows = readAll();
   const left = rows.filter(o => o.id !== id);
-  if (left.length === rows.length) return { error: 'الأوردر مش موجود.' };
+  if (left.length === rows.length) return { error: 'Order not found.' };
   writeAll(left);
   return { ok: true };
 }
