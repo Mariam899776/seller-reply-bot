@@ -1,0 +1,5 @@
+node_modules/
+orders.csv
+data/admin.json
+data/handoffs.json
+*.tmp
