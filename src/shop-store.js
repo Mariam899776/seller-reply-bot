@@ -13,15 +13,15 @@ const strArr = v => Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.
 
 function cleanProduct(p, i) {
   const errs = [];
-  if (!isStr(p?.name, 80)) errs.push(`المنتج رقم ${i + 1}: الاسم مطلوب.`);
+  if (!isStr(p?.name, 80)) errs.push(`Product ${i + 1}: a name is required.`);
   const price = Number(p?.price);
-  if (!Number.isFinite(price) || price <= 0) errs.push(`المنتج رقم ${i + 1}: السعر لازم يكون رقم أكبر من صفر.`);
+  if (!Number.isFinite(price) || price <= 0) errs.push(`Product ${i + 1}: the price must be a number above zero.`);
   const id = String(p?.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'p' + (i + 1);
   const stock = {};
   const rawStock = (p?.stock && typeof p.stock === 'object') ? p.stock : {};
   for (const [k, v] of Object.entries(rawStock)) {
     const n = Number(v);
-    if (!Number.isFinite(n) || n < 0) { errs.push(`المنتج رقم ${i + 1}: الكمية لازم تكون رقم صفر أو أكتر.`); continue; }
+    if (!Number.isFinite(n) || n < 0) { errs.push(`Product ${i + 1}: stock must be zero or more.`); continue; }
     stock[String(k).slice(0, 20)] = Math.floor(n);
   }
   if (!Object.keys(stock).length) stock.default = 0;
@@ -58,22 +58,22 @@ function cleanDelivery(d) {
 // Validate a whole shop object; returns { errors, value }.
 function validate(input) {
   const errors = [];
-  if (!isStr(input?.name, 80)) errors.push('اسم المحل مطلوب.');
+  if (!isStr(input?.name, 80)) errors.push('The shop name is required.');
   const products = [];
   const seen = new Set();
   (Array.isArray(input?.products) ? input.products : []).forEach((p, i) => {
     const { errs, value } = cleanProduct(p, i);
     errs.forEach(e => errors.push(e));
-    if (seen.has(value.id)) errors.push(`فيه منتجين بنفس الكود (${value.id}).`);
+    if (seen.has(value.id)) errors.push(`Two products share the code ${value.id}.`);
     seen.add(value.id);
     products.push(value);
   });
-  if (!products.length) errors.push('لازم يكون فيه منتج واحد على الأقل.');
+  if (!products.length) errors.push('Keep at least one product.');
   return {
     errors,
     value: {
       name: String(input?.name || '').trim().slice(0, 80),
-      currency: isStr(input?.currency, 20) ? input.currency.trim() : 'جنيه',
+      currency: isStr(input?.currency, 20) ? input.currency.trim() : 'EGP',
       hours: isStr(input?.hours, 120) ? input.hours.trim() : '',
       location: isStr(input?.location, 200) ? input.location.trim() : '',
       payment: isStr(input?.payment, 200) ? input.payment.trim() : '',
