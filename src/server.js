@@ -53,14 +53,14 @@ async function adminApi(req, res, url, m) {
   if (p === '/api/admin/state' && m === 'GET') return send(res, 200, admin.state(req));
 
   if (p === '/api/admin/login' && m === 'POST') {
-    if (admin.loginLimited(ipOf(req))) return send(res, 429, { error: 'محاولات كتير. استني 5 دقايق وجربي تاني.' });
+    if (admin.loginLimited(ipOf(req))) return send(res, 429, { error: 'Too many attempts. Wait 5 minutes and try again.' });
     const b = await body(req);
     const pw = String(b.password || '');
     if (!admin.isSet()) {
       const err = admin.setPassword(pw);
       if (err) return send(res, 400, { error: err });
     } else if (!admin.passwordOk(pw)) {
-      return send(res, 401, { error: 'كلمة السر غلط.' });
+      return send(res, 401, { error: 'Wrong password.' });
     }
     return send(res, 200, { ok: true }, { 'Set-Cookie': admin.cookieHeader(req, admin.issue(), 43200) });
   }
@@ -70,11 +70,11 @@ async function adminApi(req, res, url, m) {
     return send(res, 200, { ok: true }, { 'Set-Cookie': admin.cookieHeader(req, '', 0) });
   }
 
-  if (!admin.authed(req)) return send(res, 401, { error: 'لازم تسجلي دخول.' });
+  if (!admin.authed(req)) return send(res, 401, { error: 'Please sign in.' });
 
   if (p === '/api/admin/password' && m === 'POST') {
     const b = await body(req);
-    if (!admin.passwordOk(String(b.current || ''))) return send(res, 401, { error: 'كلمة السر الحالية غلط.' });
+    if (!admin.passwordOk(String(b.current || ''))) return send(res, 401, { error: 'The current password is wrong.' });
     const err = admin.setPassword(String(b.next || ''));
     if (err) return send(res, 400, { error: err });
     return send(res, 200, { ok: true });
