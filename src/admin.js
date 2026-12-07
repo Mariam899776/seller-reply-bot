@@ -45,8 +45,8 @@ function passwordOk(password) {
 
 // First password set becomes the owner password; later calls change it.
 function setPassword(password) {
-  if (typeof password !== 'string' || password.length < 6) return 'كلمة السر لازم تكون 6 حروف على الأقل.';
-  if (password.length > 200) return 'كلمة السر طويلة أوي.';
+  if (typeof password !== 'string' || password.length < 6) return 'The password needs at least 6 characters.';
+  if (password.length > 200) return 'That password is too long.';
   const { salt, hash: h } = hash(password);
   writeAuth({ salt, hash: h, setAt: new Date().toISOString() });
   return null;
