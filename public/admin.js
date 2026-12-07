@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 const api = async (path, opts = {}) => {
   const res = await fetch(path, Object.assign({ credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } }, opts));
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || 'خطأ'), { data, status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { data, status: res.status });
   return data;
 };
 const el = (tag, props, ...kids) => {
@@ -19,13 +19,13 @@ const el = (tag, props, ...kids) => {
   kids.flat().forEach(k => { if (k === null || k === undefined) return; n.append(k.nodeType ? k : document.createTextNode(String(k))); });
   return n;
 };
-const STATUS_AR = { new: 'جديد', confirmed: 'متأكد', shipped: 'اتشحن', done: 'اتسلّم', cancelled: 'ملغي' };
-const fmt = n => { const v = Number(n); return Number.isFinite(v) ? v.toLocaleString('ar-EG', { maximumFractionDigits: 2 }) : '0'; };
-let CUR = 'جنيه';
+const STATUS_EN = { new: 'New', confirmed: 'Confirmed', shipped: 'Shipped', done: 'Delivered', cancelled: 'Cancelled' };
+const fmt = n => { const v = Number(n); return Number.isFinite(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '0'; };
+let CUR = 'EGP';
 const when = iso => {
   const d = new Date(iso);
   if (isNaN(d)) return '';
-  return d.toLocaleString('ar-EG', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 let toastTimer;
 function toast(msg) {
@@ -44,8 +44,8 @@ let orderQuery = '';
 async function boot() {
   const s = await api('/api/admin/state');
   if (!s.passwordSet) {
-    $('loginTitle').textContent = 'أول مرة: اختاري كلمة سر';
-    $('loginHint').textContent = 'كلمة السر دي بتاعتك لوحدك. أول واحدة تكتبيها هي اللي هتفتح اللوحة بعد كده.';
+    $('loginTitle').textContent = 'First time: choose a password';
+    $('loginHint').textContent = 'This password is yours alone. The first one you set opens the dashboard from now on.';
   }
   if (s.authed) return openApp();
   showLogin();
@@ -92,8 +92,8 @@ function showTab(name) {
 async function loadOverview() {
   const d = await api('/api/admin/stats');
   const st = d.stats;
-  if (d.currency) CUR = d.currency;
-  $('shopName').textContent = d.shop || 'المحل';
+  if (d.currency) CUR = /[A-Za-z]/.test(d.currency) ? d.currency : 'EGP';
+  $('shopName').textContent = d.shop || 'Shop';
   const newN = st.byStatus.new || 0;
   const pill = $('newCount');
   pill.textContent = fmt(newN);
@@ -103,10 +103,10 @@ async function loadOverview() {
   hpill.classList.toggle('hidden', !d.handoffs);
 
   const cards = [
-    ['أوردرات جديدة', newN],
-    ['أوردرات النهاردة', st.today],
-    ['إجمالي الأوردرات', st.total],
-    ['إجمالي المبيعات (' + CUR + ')', st.revenue]
+    ['New orders', newN],
+    ['Orders today', st.today],
+    ['Total orders', st.total],
+    ['Revenue (' + CUR + ')', st.revenue]
   ];
   $('statCards').replaceChildren(...cards.map(([label, val]) => el('div', { class: 'stat' },
     el('b', { text: fmt(val) }), el('span', { text: label }))));
@@ -114,13 +114,13 @@ async function loadOverview() {
   $('topProducts').replaceChildren(...(st.top.length
     ? st.top.map(p => el('div', { class: 'item' },
         el('div', { class: 'top' }, el('span', { class: 'title', text: p.product }),
-          el('span', { class: 'meta', text: fmt(p.qty) + ' قطعة' }))))
-    : [el('p', { class: 'hint', text: 'لسه مفيش أوردرات.' })]));
+          el('span', { class: 'meta', text: fmt(p.qty) + ' sold' }))))
+    : [el('p', { class: 'hint', text: 'No orders yet.' })]));
 
   const recent = await api('/api/admin/orders');
-  $('recentOrders').replaceChildren(...(recent.orders.slice(0, 5).map(orderCard).length
+  $('recentOrders').replaceChildren(...(recent.orders.length
     ? recent.orders.slice(0, 5).map(orderCard)
-    : [el('p', { class: 'hint', text: 'لسه مفيش أوردرات.' })]));
+    : [el('p', { class: 'hint', text: 'No orders yet.' })]));
 }
 
 /* ---------- orders ---------- */
@@ -129,15 +129,15 @@ function orderCard(o) {
   return el('div', { class: 'item' },
     el('div', { class: 'top' },
       el('span', { class: 'title', text: `${o.qty} × ${o.product || '—'}${o.size ? ' - ' + o.size : ''}${o.color ? ' - ' + o.color : ''}` }),
-      el('span', { class: 'tag ' + o.status, text: STATUS_AR[o.status] || o.status })),
+      el('span', { class: 'tag ' + o.status, text: STATUS_EN[o.status] || o.status })),
     el('div', { class: 'meta' },
       `${o.name || '—'} · `, el('a', { href: 'tel:' + o.phone, text: o.phone || '—' }),
       ` · ${o.city || '—'} · ${o.address || '—'}`, el('br'),
       `${fmt(o.total)} ${CUR} · ${when(o.time)} · ${o.channel || 'web'} · ${o.id}`),
     el('div', { class: 'acts' },
-      next ? el('button', { class: 'btn sm', text: 'علّمي: ' + STATUS_AR[next], onclick: () => setStatus(o.id, next) }) : null,
-      o.status !== 'cancelled' ? el('button', { class: 'btn sm danger', text: 'إلغاء', onclick: () => setStatus(o.id, 'cancelled') }) : null,
-      el('button', { class: 'btn sm danger', text: 'حذف', onclick: () => removeOrder(o.id) })));
+      next ? el('button', { class: 'btn sm', text: 'Mark ' + STATUS_EN[next].toLowerCase(), onclick: () => setStatus(o.id, next) }) : null,
+      o.status !== 'cancelled' ? el('button', { class: 'btn sm danger', text: 'Cancel', onclick: () => setStatus(o.id, 'cancelled') }) : null,
+      el('button', { class: 'btn sm danger', text: 'Delete', onclick: () => removeOrder(o.id) })));
 }
 
 async function loadOrders() {
@@ -145,27 +145,27 @@ async function loadOrders() {
   if (orderFilter) qs.set('status', orderFilter);
   if (orderQuery) qs.set('q', orderQuery);
   const d = await api('/api/admin/orders?' + qs.toString());
-  const chips = [['', 'الكل'], ...Object.entries(STATUS_AR)].map(([k, label]) =>
+  const chips = [['', 'All'], ...Object.entries(STATUS_EN)].map(([k, label]) =>
     el('button', { class: 'chip' + (orderFilter === k ? ' on' : ''), text: label, onclick: () => { orderFilter = k; loadOrders(); } }));
   $('statusChips').replaceChildren(...chips);
   $('ordersList').replaceChildren(...(d.orders.length
     ? d.orders.map(orderCard)
-    : [el('p', { class: 'hint', text: 'مفيش أوردرات في القسم ده.' })]));
+    : [el('p', { class: 'hint', text: 'No orders in this list.' })]));
 }
 
 async function setStatus(id, status) {
   try {
     await api('/api/admin/orders/' + encodeURIComponent(id) + '/status', { method: 'POST', body: JSON.stringify({ status }) });
-    toast('اتحدث');
+    toast('Updated');
     loadOrders();
     loadOverview();
   } catch (e) { toast(e.message); }
 }
 async function removeOrder(id) {
-  if (!confirm('تحذفي الأوردر نهائي؟')) return;
+  if (!confirm('Delete this order for good?')) return;
   try {
     await api('/api/admin/orders/' + encodeURIComponent(id), { method: 'DELETE' });
-    toast('اتحذف');
+    toast('Deleted');
     loadOrders();
     loadOverview();
   } catch (e) { toast(e.message); }
@@ -189,14 +189,14 @@ function renderProducts() {
     const stockStr = Object.entries(p.stock || {}).map(([k, v]) => k + ':' + v).join(', ');
     return el('div', { class: 'item' },
       el('div', { class: 'mini' },
-        el('label', {}, 'الاسم', el('input', { class: 'input', value: p.name, oninput: e => { p.name = e.target.value; } })),
-        el('label', {}, 'السعر', el('input', { class: 'input', type: 'number', min: '0', step: '1', value: p.price, oninput: e => { p.price = e.target.value; } })),
-        el('label', {}, 'المقاسات (بفاصلة)', el('input', { class: 'input', value: p.sizes.join(', '), oninput: e => { p.sizes = split(e.target.value); } })),
-        el('label', {}, 'الألوان (بفاصلة)', el('input', { class: 'input', value: p.colors.join(', '), oninput: e => { p.colors = split(e.target.value); } })),
-        el('label', {}, 'الكميات (مثال M:5, L:3)', el('input', { class: 'input', value: stockStr, oninput: e => { p.stock = parseStock(e.target.value); } }))),
-      el('div', { class: 'meta', text: 'كود المنتج: ' + p.id }),
+        el('label', {}, 'Name', el('input', { class: 'input', value: p.name, oninput: e => { p.name = e.target.value; } })),
+        el('label', {}, 'Price', el('input', { class: 'input', type: 'number', min: '0', step: '1', value: p.price, oninput: e => { p.price = e.target.value; } })),
+        el('label', {}, 'Sizes (comma)', el('input', { class: 'input', value: p.sizes.join(', '), oninput: e => { p.sizes = split(e.target.value); } })),
+        el('label', {}, 'Colours (comma)', el('input', { class: 'input', value: p.colors.join(', '), oninput: e => { p.colors = split(e.target.value); } })),
+        el('label', {}, 'Stock (e.g. M:5, L:3)', el('input', { class: 'input', value: stockStr, oninput: e => { p.stock = parseStock(e.target.value); } }))),
+      el('div', { class: 'meta', text: 'Product code: ' + p.id }),
       el('div', { class: 'acts' },
-        el('button', { class: 'btn sm danger', text: 'حذف المنتج', onclick: () => { draft.products.splice(i, 1); renderProducts(); } })));
+        el('button', { class: 'btn sm danger', text: 'Remove product', onclick: () => { draft.products.splice(i, 1); renderProducts(); } })));
   }));
 }
 const split = v => String(v || '').split(/[,،]/).map(s => s.trim()).filter(Boolean);
@@ -221,11 +221,11 @@ function renderSettings() {
 }
 function renderCities() {
   const entries = Object.entries(draft.delivery.cities);
-  $('citiesList').replaceChildren(...entries.map(([city, v], i) => el('div', { class: 'city' },
-    el('label', {}, 'المحافظة', el('input', { class: 'input', value: city, oninput: e => renameCity(city, e.target.value) })),
-    el('label', {}, 'الشحن', el('input', { class: 'input', type: 'number', min: '0', value: v.fee, oninput: e => { v.fee = Number(e.target.value) || 0; } })),
-    el('label', {}, 'المدة', el('input', { class: 'input', value: v.days || '', oninput: e => { v.days = e.target.value; } })),
-    el('button', { class: 'btn sm danger', text: 'حذف', onclick: () => { delete draft.delivery.cities[city]; renderCities(); } }))));
+  $('citiesList').replaceChildren(...entries.map(([city, v]) => el('div', { class: 'city' },
+    el('label', {}, 'Governorate', el('input', { class: 'input', value: city, oninput: e => renameCity(city, e.target.value) })),
+    el('label', {}, 'Fee', el('input', { class: 'input', type: 'number', min: '0', value: v.fee, oninput: e => { v.fee = Number(e.target.value) || 0; } })),
+    el('label', {}, 'Time', el('input', { class: 'input', value: v.days || '', oninput: e => { v.days = e.target.value; } })),
+    el('button', { class: 'btn sm danger', text: 'Remove', onclick: () => { delete draft.delivery.cities[city]; renderCities(); } }))));
 }
 function renameCity(from, to) {
   const cities = draft.delivery.cities;
@@ -234,7 +234,7 @@ function renameCity(from, to) {
   if (to.trim()) cities[to.trim()] = v;
 }
 $('addCity').addEventListener('click', () => {
-  const name = prompt('اسم المحافظة؟');
+  const name = prompt('Governorate name?');
   if (!name || !name.trim()) return;
   draft.delivery.cities[name.trim()] = { fee: draft.delivery.default.fee, days: draft.delivery.default.days };
   renderCities();
@@ -262,12 +262,12 @@ async function saveAll() {
     renderProducts();
     renderSettings();
     $('shopName').textContent = draft.name;
-    toast('اتحفظ');
+    toast('Saved');
   } catch (e) {
     const msg = (e.data && e.data.errors ? e.data.errors.join(' ') : e.message);
     $('productsErr').textContent = msg;
     $('shopErr').textContent = msg;
-    toast('محتاج تصحيح');
+    toast('Please fix the highlighted fields');
   }
 }
 
@@ -278,10 +278,10 @@ async function loadHandoffs() {
     ? d.handoffs.map(h => el('div', { class: 'item' },
         el('div', { class: 'top' }, el('span', { class: 'title', text: h.text }), el('span', { class: 'tag', text: h.channel })),
         el('div', { class: 'meta', text: when(h.time) + ' · ' + h.customerId })))
-    : [el('p', { class: 'hint', text: 'مفيش أسئلة محتاجة رد.' })]));
+    : [el('p', { class: 'hint', text: 'Nothing waiting.' })]));
 }
 $('clearHandoffs').addEventListener('click', async () => {
-  if (!confirm('تفضّي القائمة؟')) return;
+  if (!confirm('Clear the list?')) return;
   await api('/api/admin/handoffs', { method: 'DELETE' });
   loadHandoffs();
   loadOverview();
@@ -295,7 +295,7 @@ $('changePw').addEventListener('click', async () => {
     await api('/api/admin/password', { method: 'POST', body: JSON.stringify({ current: $('curPw').value, next: $('newPw').value }) });
     $('curPw').value = '';
     $('newPw').value = '';
-    $('pwOk').textContent = 'اتغيرت. استخدمي الجديدة بعد كده.';
+    $('pwOk').textContent = 'Password changed. Use the new one from now on.';
   } catch (e) {
     $('pwErr').textContent = e.message;
   }
@@ -303,5 +303,5 @@ $('changePw').addEventListener('click', async () => {
 
 boot().catch(err => {
   $('login').classList.remove('hidden');
-  $('loginErr').textContent = 'تعذر التحميل: ' + err.message;
+  $('loginErr').textContent = 'Could not load: ' + err.message;
 });
