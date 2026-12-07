@@ -1,17 +1,42 @@
-// Zero-dependency server: web demo + /api/chat + Meta (Instagram/Messenger) webhook.
+// Zero-dependency server: web demo + /api/chat + Meta (Instagram/Messenger) webhook + owner dashboard.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { reply } = require('./bot');
+const admin = require('./admin');
+const orders = require('./orders');
+const shopStore = require('./shop-store');
+const handoffs = require('./handoffs');
 
 const PORT = process.env.PORT || 3000;
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN || 'change-me';
 const PAGE_TOKEN = process.env.PAGE_ACCESS_TOKEN || '';
+const PUBLIC = path.join(__dirname, '..', 'public');
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8'
+};
 
 function body(req) {
-  return new Promise(r => { let d = ''; req.on('data', c => (d += c)); req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch { r({}); } }); });
+  return new Promise(r => {
+    let d = '';
+    req.on('data', c => {
+      d += c;
+      if (d.length > 1e6) { d = ''; req.destroy(); }
+    });
+    req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch { r({}); } });
+  });
 }
-const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
+
+function send(res, code, obj, headers) {
+  res.writeHead(code, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, headers || {}));
+  res.end(JSON.stringify(obj));
+}
+
+const ipOf = req => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
 
 async function sendToMeta(psid, text) {
   if (!PAGE_TOKEN) return console.log('[no PAGE_ACCESS_TOKEN] would send to', psid, ':', text);
@@ -21,33 +46,141 @@ async function sendToMeta(psid, text) {
   });
 }
 
+// ---- owner dashboard API (everything under /api/admin except state/login is guarded) ----
+async function adminApi(req, res, url, m) {
+  const p = url.pathname;
+
+  if (p === '/api/admin/state' && m === 'GET') return send(res, 200, admin.state(req));
+
+  if (p === '/api/admin/login' && m === 'POST') {
+    if (admin.loginLimited(ipOf(req))) return send(res, 429, { error: 'محاولات كتير. استني 5 دقايق وجربي تاني.' });
+    const b = await body(req);
+    const pw = String(b.password || '');
+    if (!admin.isSet()) {
+      const err = admin.setPassword(pw);
+      if (err) return send(res, 400, { error: err });
+    } else if (!admin.passwordOk(pw)) {
+      return send(res, 401, { error: 'كلمة السر غلط.' });
+    }
+    return send(res, 200, { ok: true }, { 'Set-Cookie': admin.cookieHeader(req, admin.issue(), 43200) });
+  }
+
+  if (p === '/api/admin/logout' && m === 'POST') {
+    admin.logout(req);
+    return send(res, 200, { ok: true }, { 'Set-Cookie': admin.cookieHeader(req, '', 0) });
+  }
+
+  if (!admin.authed(req)) return send(res, 401, { error: 'لازم تسجلي دخول.' });
+
+  if (p === '/api/admin/password' && m === 'POST') {
+    const b = await body(req);
+    if (!admin.passwordOk(String(b.current || ''))) return send(res, 401, { error: 'كلمة السر الحالية غلط.' });
+    const err = admin.setPassword(String(b.next || ''));
+    if (err) return send(res, 400, { error: err });
+    return send(res, 200, { ok: true });
+  }
+
+  if (p === '/api/admin/stats' && m === 'GET') {
+    return send(res, 200, { stats: orders.stats(), handoffs: handoffs.readAll().length, shop: shopStore.shop.name, currency: shopStore.shop.currency });
+  }
+
+  if (p === '/api/admin/orders' && m === 'GET') {
+    const status = url.searchParams.get('status') || '';
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    let rows = orders.readAll().slice().reverse();
+    if (status) rows = rows.filter(o => o.status === status);
+    if (q) rows = rows.filter(o => [o.id, o.name, o.phone, o.city, o.product, o.address]
+      .join(' ').toLowerCase().includes(q));
+    return send(res, 200, { orders: rows, statuses: orders.STATUSES });
+  }
+
+  const statusMatch = /^\/api\/admin\/orders\/([^/]+)\/status$/.exec(p);
+  if (statusMatch && m === 'POST') {
+    const b = await body(req);
+    const r = orders.setStatus(decodeURIComponent(statusMatch[1]), String(b.status || ''));
+    return r.error ? send(res, 400, r) : send(res, 200, r);
+  }
+
+  const orderMatch = /^\/api\/admin\/orders\/([^/]+)$/.exec(p);
+  if (orderMatch && m === 'DELETE') {
+    const r = orders.remove(decodeURIComponent(orderMatch[1]));
+    return r.error ? send(res, 404, r) : send(res, 200, r);
+  }
+
+  if (p === '/api/admin/orders.csv' && m === 'GET') {
+    const rows = orders.readAll();
+    const cols = orders.COLS;
+    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const csv = '\uFEFF' + cols.join(',') + '\n' + rows.map(o => cols.map(c => q(o[c])).join(',')).join('\n') + '\n';
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="orders-' + new Date().toISOString().slice(0, 10) + '.csv"'
+    });
+    return res.end(csv);
+  }
+
+  if (p === '/api/admin/shop' && m === 'GET') return send(res, 200, { shop: shopStore.shop });
+
+  if (p === '/api/admin/shop' && m === 'PUT') {
+    const b = await body(req);
+    const r = shopStore.save(b.shop || b);
+    return r.errors ? send(res, 400, { errors: r.errors }) : send(res, 200, { shop: r.shop });
+  }
+
+  if (p === '/api/admin/handoffs' && m === 'GET') return send(res, 200, { handoffs: handoffs.readAll().slice().reverse() });
+
+  if (p === '/api/admin/handoffs' && m === 'DELETE') { handoffs.clear(); return send(res, 200, { ok: true }); }
+
+  return send(res, 404, { error: 'not found' });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (req.method === 'GET' && url.pathname === '/webhook') {          // Meta verification handshake
+  const m = req.method;
+
+  if (url.pathname.startsWith('/api/admin')) return adminApi(req, res, url, m);
+
+  if (m === 'GET' && url.pathname === '/webhook') {          // Meta verification handshake
     return url.searchParams.get('hub.verify_token') === VERIFY_TOKEN
       ? (res.writeHead(200), res.end(url.searchParams.get('hub.challenge'))) : (res.writeHead(403), res.end());
   }
-  if (req.method === 'POST' && url.pathname === '/webhook') {         // incoming IG/Messenger messages
+  if (m === 'POST' && url.pathname === '/webhook') {         // incoming IG/Messenger messages
     const b = await body(req);
     res.writeHead(200); res.end('ok');
-    for (const e of b.entry || []) for (const m of e.messaging || []) {
-      if (m.message?.text && !m.message.is_echo) {
-        const r = reply(m.sender.id, m.message.text, b.object === 'instagram' ? 'instagram' : 'facebook');
-        await sendToMeta(m.sender.id, r.text);
-        if (r.handoff) console.log('[HANDOFF] customer', m.sender.id, 'asked:', m.message.text);
+    for (const e of b.entry || []) for (const msg of e.messaging || []) {
+      if (msg.message?.text && !msg.message.is_echo) {
+        const r = reply(msg.sender.id, msg.message.text, b.object === 'instagram' ? 'instagram' : 'facebook');
+        await sendToMeta(msg.sender.id, r.text);
+        if (r.handoff) console.log('[HANDOFF] customer', msg.sender.id, 'asked:', msg.message.text);
       }
     }
     return;
   }
-  if (req.method === 'POST' && url.pathname === '/api/chat') {
+  if (m === 'POST' && url.pathname === '/api/chat') {
     const b = await body(req);
-    return json(res, 200, reply(String(b.id || 'web'), String(b.text || ''), 'web'));
+    return send(res, 200, reply(String(b.id || 'web'), String(b.text || ''), 'web'));
   }
-  const file = path.join(__dirname, '..', 'public', url.pathname === '/' ? 'index.html' : url.pathname);
-  if (file.startsWith(path.join(__dirname, '..', 'public')) && fs.existsSync(file)) {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(file));
+
+  let file = url.pathname === '/' ? '/index.html' : url.pathname;
+  if (file === '/admin' || file === '/admin/') file = '/admin.html';
+  const full = path.join(PUBLIC, path.normalize(file).replace(/^([.][.][/\\])+/, ''));
+  if (!full.startsWith(PUBLIC) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('not found');
   }
-  res.writeHead(404); res.end('not found');
+  res.writeHead(200, {
+    'Content-Type': TYPES[path.extname(full)] || 'application/octet-stream',
+    'Cache-Control': file === '/admin.html' ? 'no-store' : 'public, max-age=300',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer'
+  });
+  res.end(fs.readFileSync(full));
 });
-if (require.main === module) server.listen(PORT, () => console.log('http://localhost:' + PORT));
+
+if (require.main === module) {
+  server.listen(PORT, () => console.log('http://localhost:' + PORT +
+    (admin.isSet() ? '' : ' (first password you set in /admin becomes the owner password)')));
+}
+
 module.exports = server;
