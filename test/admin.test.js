@@ -18,7 +18,7 @@ const server = require('../src/server');
 
 test('first password becomes the owner password', () => {
   assert.strictEqual(admin.isSet(), false);
-  assert.strictEqual(admin.setPassword('123'), 'كلمة السر لازم تكون 6 حروف على الأقل.');
+  assert.strictEqual(admin.setPassword('123'), 'The password needs at least 6 characters.');
   assert.strictEqual(admin.setPassword('shop-pass-1'), null);
   assert.strictEqual(admin.isSet(), true);
   assert.strictEqual(admin.passwordOk('shop-pass-1'), true);
@@ -40,7 +40,7 @@ test('status change, stats and delete', () => {
   orders.saveOrder({ product: 'تيشيرت أوفر سايز', qty: 1, name: 'منى', phone: '01099998888', city: 'الجيزة', address: 'الدقي', total: 265 });
   const all = orders.readAll();
   assert.strictEqual(orders.setStatus(all[0].id, 'shipped').order.status, 'shipped');
-  assert.match(orders.setStatus(all[0].id, 'nonsense').error, /حالة/);
+  assert.match(orders.setStatus(all[0].id, 'nonsense').error, /Unknown status/);
   const st = orders.stats();
   assert.strictEqual(st.total, 2);
   assert.strictEqual(st.byStatus.shipped, 1);
@@ -68,9 +68,9 @@ test('a CSV from the old version (no id, no status) still loads', () => {
 test('shop validation rejects bad prices and duplicate ids, and saves good edits', () => {
   const bad = { name: 'ستايل مريم', products: [{ id: 'a', name: 'هودي', price: 0 }, { id: 'a', name: 'تيشيرت', price: 200 }] };
   const r = shopStore.validate(bad);
-  assert.ok(r.errors.some(e => /السعر/.test(e)));
-  assert.ok(r.errors.some(e => /نفس الكود/.test(e)));
-  assert.match(shopStore.save(bad).errors.join(' '), /السعر/);
+  assert.ok(r.errors.some(e => /price/.test(e)));
+  assert.ok(r.errors.some(e => /share the code/.test(e)));
+  assert.match(shopStore.save(bad).errors.join(' '), /price/);
 
   const good = JSON.parse(fs.readFileSync(process.env.SHOP_FILE, 'utf8'));
   good.products[0].price = 480;
@@ -117,7 +117,7 @@ test('the dashboard API guards every route and works after login', async () => {
 
     res = await fetch(base + '/admin.html');
     assert.strictEqual(res.status, 200);
-    assert.match(await res.text(), /لوحة صاحب المحل/);
+    assert.match(await res.text(), /Shop dashboard/);
   } finally {
     server.close();
   }
