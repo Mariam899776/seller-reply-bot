@@ -1,6 +1,7 @@
-const shop = require('../data/shop.json');
+const { shop } = require('./shop-store');
 const { normalize, has } = require('./arabic');
 const { saveOrder } = require('./orders');
+const { logHandoff } = require('./handoffs');
 
 const sessions = new Map(); // customerId -> state
 
@@ -146,7 +147,8 @@ function reply(customerId, text, channel = 'web') {
   if (has(t, ['فين', 'عنوان', 'لوكيشن', 'فرع'])) return { text: shop.location + '.', handoff: false };
   if (p) return { text: productInfo(p), handoff: false };
 
-  // 3. Unknown -> hand off to the owner instead of guessing
+  // 3. Unknown -> hand off to the owner instead of guessing (and keep it for the dashboard)
+  logHandoff({ channel, customerId, text });
   return { text: 'خليني أحول سؤالك لصاحب المحل يرد عليكي في أقرب وقت 🙏', handoff: true };
 }
 
