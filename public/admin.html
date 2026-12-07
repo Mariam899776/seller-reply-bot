@@ -1,111 +1,111 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<title>لوحة صاحب المحل</title>
+<title>Shop dashboard</title>
 <link rel="stylesheet" href="/admin.css">
 </head>
 <body>
 <div id="login" class="login hidden">
   <form id="loginForm" class="card login-card">
-    <h1 id="loginTitle">دخول صاحب المحل</h1>
-    <p class="hint" id="loginHint">اكتبي كلمة السر.</p>
-    <label class="field">كلمة السر
+    <h1 id="loginTitle">Owner sign in</h1>
+    <p class="hint" id="loginHint">Enter your password.</p>
+    <label class="field">Password
       <input id="password" type="password" autocomplete="current-password" required minlength="4">
     </label>
     <p class="err" id="loginErr" role="alert"></p>
-    <button class="btn primary" type="submit">دخول</button>
+    <button class="btn primary" type="submit">Sign in</button>
   </form>
 </div>
 
 <div id="app" class="app hidden">
   <aside class="side">
-    <div class="brand"><span>🛍️</span><div><b id="shopName">—</b><small>لوحة التحكم</small></div></div>
+    <div class="brand"><span>🛍️</span><div><b id="shopName">—</b><small>Dashboard</small></div></div>
     <nav>
-      <button class="nav on" data-tab="overview">نظرة عامة</button>
-      <button class="nav" data-tab="orders">الأوردرات <em id="newCount" class="pill hidden">0</em></button>
-      <button class="nav" data-tab="products">المنتجات</button>
-      <button class="nav" data-tab="shop">إعدادات المحل</button>
-      <button class="nav" data-tab="handoffs">أسئلة محتاجة رد <em id="handoffCount" class="pill hidden">0</em></button>
-      <button class="nav" data-tab="account">الحساب</button>
+      <button class="nav on" data-tab="overview">Overview</button>
+      <button class="nav" data-tab="orders">Orders <em id="newCount" class="pill hidden">0</em></button>
+      <button class="nav" data-tab="products">Products</button>
+      <button class="nav" data-tab="shop">Shop settings</button>
+      <button class="nav" data-tab="handoffs">Questions to answer <em id="handoffCount" class="pill hidden">0</em></button>
+      <button class="nav" data-tab="account">Account</button>
     </nav>
     <div class="side-foot">
-      <a class="btn ghost sm" href="/" target="_blank" rel="noopener">شوف الموقع</a>
-      <button class="btn ghost sm" id="logout">خروج</button>
+      <a class="btn ghost sm" href="/" target="_blank" rel="noopener">View site</a>
+      <button class="btn ghost sm" id="logout">Sign out</button>
     </div>
   </aside>
 
   <main class="main">
     <section class="tab on" id="tab-overview">
-      <h2>نظرة عامة</h2>
+      <h2>Overview</h2>
       <div class="cards" id="statCards"></div>
-      <h3>أكتر منتجات بتتباع</h3>
+      <h3>Best-selling products</h3>
       <div id="topProducts" class="list"></div>
-      <h3>آخر الأوردرات</h3>
+      <h3>Latest orders</h3>
       <div id="recentOrders" class="list"></div>
     </section>
 
     <section class="tab" id="tab-orders">
-      <h2>الأوردرات</h2>
+      <h2>Orders</h2>
       <div class="row wrap">
-        <input id="orderSearch" class="input" placeholder="دوري بالاسم، الموبايل، المدينة، رقم الأوردر...">
-        <a class="btn ghost" href="/api/admin/orders.csv" download>تنزيل Excel</a>
+        <input id="orderSearch" class="input" placeholder="Search by name, phone, city or order number...">
+        <a class="btn ghost" href="/api/admin/orders.csv" download>Download Excel</a>
       </div>
       <div class="chips" id="statusChips"></div>
       <div id="ordersList" class="list"></div>
     </section>
 
     <section class="tab" id="tab-products">
-      <h2>المنتجات والأسعار</h2>
-      <p class="hint">أي تعديل هنا بيظهر للبوت فوراً: الأسعار، المقاسات، الألوان، والكميات.</p>
+      <h2>Products and prices</h2>
+      <p class="hint">Anything you change here reaches the bot immediately: prices, sizes, colours and stock.</p>
       <div id="productsList" class="list"></div>
-      <button class="btn ghost" id="addProduct">+ منتج جديد</button>
+      <button class="btn ghost" id="addProduct">+ New product</button>
       <div class="savebar">
         <span class="err" id="productsErr"></span>
-        <button class="btn primary" id="saveShop">حفظ التعديلات</button>
+        <button class="btn primary" id="saveShop">Save changes</button>
       </div>
     </section>
 
     <section class="tab" id="tab-shop">
-      <h2>إعدادات المحل</h2>
+      <h2>Shop settings</h2>
       <div class="card form">
-        <label class="field">اسم المحل <input id="sName" class="input"></label>
-        <label class="field">العملة <input id="sCurrency" class="input"></label>
-        <label class="field">المواعيد <input id="sHours" class="input"></label>
-        <label class="field">المكان <input id="sLocation" class="input"></label>
-        <label class="field">طرق الدفع <input id="sPayment" class="input"></label>
-        <label class="field">سياسة الاستبدال <textarea id="sReturns" class="input" rows="2"></textarea></label>
+        <label class="field">Shop name <input id="sName" class="input"></label>
+        <label class="field">Currency <input id="sCurrency" class="input"></label>
+        <label class="field">Opening hours <input id="sHours" class="input"></label>
+        <label class="field">Location <input id="sLocation" class="input"></label>
+        <label class="field">Payment methods <input id="sPayment" class="input"></label>
+        <label class="field">Returns policy <textarea id="sReturns" class="input" rows="2"></textarea></label>
         <div class="grid2">
-          <label class="field">شحن باقي المحافظات (جنيه) <input id="dFee" class="input" type="number" min="0" step="1"></label>
-          <label class="field">مدة التوصيل <input id="dDays" class="input"></label>
+          <label class="field">Delivery fee, other governorates <input id="dFee" class="input" type="number" min="0" step="1"></label>
+          <label class="field">Delivery time <input id="dDays" class="input"></label>
         </div>
-        <h3>الشحن لكل محافظة</h3>
+        <h3>Delivery per governorate</h3>
         <div id="citiesList" class="list"></div>
-        <button class="btn ghost sm" id="addCity">+ محافظة</button>
+        <button class="btn ghost sm" id="addCity">+ Governorate</button>
       </div>
       <div class="savebar">
         <span class="err" id="shopErr"></span>
-        <button class="btn primary" id="saveSettings">حفظ</button>
+        <button class="btn primary" id="saveSettings">Save</button>
       </div>
     </section>
 
     <section class="tab" id="tab-handoffs">
-      <h2>أسئلة البوت محتاجة رد منك</h2>
-      <p class="hint">دي أسئلة عملاء البوت معرفش يرد عليها وحوّلها لك. زوّدي المنتجات أو المعلومات اللي ناقصة عشان يقل عددها.</p>
+      <h2>Questions the bot could not answer</h2>
+      <p class="hint">Every question the bot passed to you is here. Add the product or the detail it was missing and the list gets shorter.</p>
       <div id="handoffsList" class="list"></div>
-      <button class="btn ghost sm" id="clearHandoffs">فضّي القائمة</button>
+      <button class="btn ghost sm" id="clearHandoffs">Clear list</button>
     </section>
 
     <section class="tab" id="tab-account">
-      <h2>الحساب</h2>
+      <h2>Account</h2>
       <div class="card form">
-        <label class="field">كلمة السر الحالية <input id="curPw" class="input" type="password" autocomplete="current-password"></label>
-        <label class="field">كلمة السر الجديدة (6 حروف على الأقل) <input id="newPw" class="input" type="password" autocomplete="new-password"></label>
+        <label class="field">Current password <input id="curPw" class="input" type="password" autocomplete="current-password"></label>
+        <label class="field">New password (6 characters or more) <input id="newPw" class="input" type="password" autocomplete="new-password"></label>
         <p class="err" id="pwErr"></p>
         <p class="ok" id="pwOk"></p>
-        <button class="btn primary" id="changePw">تغيير كلمة السر</button>
+        <button class="btn primary" id="changePw">Change password</button>
       </div>
     </section>
   </main>
