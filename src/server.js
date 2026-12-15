@@ -1,5 +1,6 @@
 // Zero-dependency server: web demo + /api/chat + Meta (Instagram/Messenger) webhook + owner dashboard.
 const http = require('http');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { reply } = require('./bot');
@@ -11,6 +12,7 @@ const handoffs = require('./handoffs');
 const PORT = process.env.PORT || 3000;
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN || 'change-me';
 const PAGE_TOKEN = process.env.PAGE_ACCESS_TOKEN || '';
+const APP_SECRET = process.env.META_APP_SECRET || '';
 const PUBLIC = path.join(__dirname, '..', 'public');
 
 const TYPES = {
@@ -29,6 +31,29 @@ function body(req) {
     });
     req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch { r({}); } });
   });
+}
+
+// Meta signs the exact bytes it sent, so the check has to run on the raw body
+// before it is parsed. With no META_APP_SECRET and no page token there is nothing
+// to check against, which is the local demo case.
+function bodyRaw(req) {
+  return new Promise(r => {
+    let d = '';
+    req.on('data', c => {
+      d += c;
+      if (d.length > 1e6) { d = ''; req.destroy(); }
+    });
+    req.on('end', () => r(d));
+  });
+}
+
+function signatureOk(raw, header) {
+  if (!APP_SECRET) return !PAGE_TOKEN;
+  if (!header || !header.startsWith('sha256=')) return false;
+  const expected = 'sha256=' + crypto.createHmac('sha256', APP_SECRET).update(raw).digest('hex');
+  const a = Buffer.from(expected);
+  const b = Buffer.from(header);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 function send(res, code, obj, headers) {
@@ -145,7 +170,14 @@ const server = http.createServer(async (req, res) => {
       ? (res.writeHead(200), res.end(url.searchParams.get('hub.challenge'))) : (res.writeHead(403), res.end());
   }
   if (m === 'POST' && url.pathname === '/webhook') {         // incoming IG/Messenger messages
-    const b = await body(req);
+    const raw = await bodyRaw(req);
+    if (!signatureOk(raw, req.headers['x-hub-signature-256'])) {
+      // Either the secret is missing on a connected page, or the request did not come from Meta.
+      console.error('[webhook] rejected a request with a bad or missing signature');
+      return send(res, 403, { error: 'bad_signature' });
+    }
+    let b = {};
+    try { b = JSON.parse(raw || '{}'); } catch { b = {}; }
     res.writeHead(200); res.end('ok');
     for (const e of b.entry || []) for (const msg of e.messaging || []) {
       if (msg.message?.text && !msg.message.is_echo) {
