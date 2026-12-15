@@ -46,3 +46,19 @@ Optional environment variables: `ADMIN_PASSWORD` (fix the password from the host
 
 ## Next steps to sell it
 Add an LLM fallback for unknown questions, WhatsApp Business API support, and a second staff login if the client has a team.
+
+## Tests
+
+```bash
+npm test
+```
+
+Covers the bot's replies and the admin routes.
+
+## How this was built
+
+I chose the idea, wrote the requirements and decided what shipped.
+An AI assistant wrote a large part of the code with me, including most of the first drafts.
+I reviewed every file, ran the app and the tests, and fixed what broke.
+When something did not match what I wanted, I changed it or had it redone.
+The limits above are things I ran into while testing, not guesses.
