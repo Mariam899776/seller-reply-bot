@@ -3,8 +3,12 @@ const { normalize, has } = require('./arabic');
 const { saveOrder } = require('./orders');
 const { logHandoff } = require('./handoffs');
 
+// One conversation state per customer, kept in memory. It holds what they picked so far
+// (product, size, city) until the order is finished or they go quiet.
 const sessions = new Map(); // customerId -> state
 
+// People type city names in different spellings, and one city is known by its districts.
+// Mapping them here means the delivery fee lookup always gets a real city name.
 const CITY_ALIASES = {
   'القاهره': 'القاهرة', 'القاهرة': 'القاهرة', 'مدينة نصر': 'القاهرة', 'التجمع': 'القاهرة', 'مدينتي': 'القاهرة',
   'الجيزه': 'الجيزة', 'الجيزة': 'الجيزة', 'الهرم': 'الجيزة', '6 اكتوبر': 'الجيزة', 'اكتوبر': 'الجيزة',
@@ -23,6 +27,8 @@ function deliveryFor(city) {
 function findProduct(text) {
   return shop.products.find(p => has(text, [p.name, ...p.aliases])) || null;
 }
+// Sizes arrive as "XL", "اكس لارج" or just "L" in a sentence, so the text is padded with
+// spaces and matched that way to avoid hitting the letter inside another word.
 function findSize(text, p) {
   const t = ' ' + normalize(text).replace(/[^a-z0-9 ]/g, ' ') + ' ';
   const map = { ' xl ': 'XL', ' l ': 'L', ' m ': 'M', ' s ': 'S' };
