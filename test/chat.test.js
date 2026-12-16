@@ -50,13 +50,21 @@ test('the chat needs a token from the page, and is limited per address', async (
   assert.strictEqual((await chat({ id: 'w1', text: 'hi' }, { Authorization: 'Bearer ' + token })).status, 429);
 });
 
-test('the first owner password needs the setup token', async () => {
+test('a caller from this machine creates the first owner password with no token', async () => {
   const login = (body) => fetch(base + '/api/admin/login', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
-  assert.strictEqual((await login({ password: 'owner-pass-1' })).status, 403);
-  assert.strictEqual((await login({ password: 'owner-pass-1', setup_token: 'wrong' })).status, 403);
-  assert.strictEqual((await login({ password: 'owner-pass-1', setup_token: 'test-setup-token' })).status, 200);
+  // The test talks to the server from the machine itself.
+  assert.strictEqual((await login({ password: 'owner-pass-1' })).status, 200);
   // Once it exists, the token is no longer part of signing in.
   assert.strictEqual((await login({ password: 'owner-pass-1' })).status, 200);
+});
+
+test('a caller from anywhere else needs the setup token', () => {
+  const { setupAllowed } = require('../src/admin');
+  assert.strictEqual(setupAllowed('127.0.0.1', ''), true);
+  assert.strictEqual(setupAllowed('::ffff:127.0.0.1', ''), true);
+  assert.strictEqual(setupAllowed('203.0.113.9', ''), false);
+  assert.strictEqual(setupAllowed('203.0.113.9', 'wrong'), false);
+  assert.strictEqual(setupAllowed('203.0.113.9', 'test-setup-token'), true);
 });

@@ -100,7 +100,7 @@ async function adminApi(req, res, url, m) {
     const pw = String(b.password || '');
     if (!admin.isSet()) {
       // A fresh deployment: the first password only counts with ADMIN_SETUP_TOKEN.
-      if (!admin.setupTokenOk(b.setup_token)) {
+      if (!admin.setupAllowed(ipOf(req), b.setup_token)) {
         return send(res, 403, { error: 'This deployment has no owner yet. Set ADMIN_SETUP_TOKEN and enter it to create one.' });
       }
       const err = admin.setPassword(pw);

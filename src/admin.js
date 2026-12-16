@@ -62,6 +62,15 @@ function setPassword(password) {
   return null;
 }
 
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+// A request from this machine may create the first password with no setup, so a clone run
+// locally works out of the box; anything else needs ADMIN_SETUP_TOKEN.
+function setupAllowed(ip, given) {
+  if (LOOPBACK.has(String(ip || ''))) return true;
+  return setupTokenOk(given);
+}
+
 function loginLimited(ip) {
   const now = Date.now();
   let b = loginBuckets.get(ip);
@@ -112,4 +121,4 @@ function state(req) {
   return { passwordSet: isSet(), authed: authed(req) };
 }
 
-module.exports = { state, authed, passwordOk, setPassword, issue, logout, loginLimited, cookieHeader, isSet, setupTokenOk };
+module.exports = { state, authed, passwordOk, setPassword, issue, logout, loginLimited, cookieHeader, isSet, setupTokenOk, setupAllowed };
