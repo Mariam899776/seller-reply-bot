@@ -20,7 +20,8 @@ Edit `data/shop.json` only: name, products, prices, sizes, stock, delivery fees 
 
 The seller runs the shop from a browser: no code, no CSV editing.
 
-- **Login** - the first password typed in `/admin` becomes the owner password (stored as PBKDF2-SHA256 with a random salt in `data/admin.json`). Later visits ask for it. Session cookie is `HttpOnly` + `SameSite=Strict`, 12 hours, and every `/api/admin/*` route except login/state checks it server-side. Ten wrong passwords per IP per 5 minutes and the login stops answering.
+- **Demo chat** - `/api/chat` needs a short-lived token that the demo page fetches on load, and each address is limited to 20 messages per 5 minutes, so the demo cannot be used as a free reply engine.
+- **Login** - the first password typed in `/admin` becomes the owner password, and on a fresh deployment it is only accepted together with the `ADMIN_SETUP_TOKEN` environment variable (stored as PBKDF2-SHA256 with a random salt in `data/admin.json`). Later visits ask for it. Session cookie is `HttpOnly` + `SameSite=Strict`, 12 hours, and every `/api/admin/*` route except login/state checks it server-side. Ten wrong passwords per IP per 5 minutes and the login stops answering.
 - **Overview** - new orders, today's orders, total orders, revenue, best-selling products, latest orders.
 - **Orders** - filter by status (new / confirmed / shipped / delivered / cancelled), search by name, phone, city or order number, move an order to the next status, cancel, delete, and download everything as a CSV that opens in Excel.
 - **Products and prices** - add, edit and delete products: name, price, sizes, colours, stock per size. Saving rewrites `data/shop.json`, which is the same file the bot reads, so the bot answers with the new prices immediately - no restart.

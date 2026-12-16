@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { reply } = require('./bot');
 const admin = require('./admin');
+const chatToken = require('./chat-token');
 const orders = require('./orders');
 const shopStore = require('./shop-store');
 const handoffs = require('./handoffs');
@@ -61,7 +62,23 @@ function send(res, code, obj, headers) {
   res.end(JSON.stringify(obj));
 }
 
-const ipOf = req => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+// The address the proxy appended. A caller can type anything into x-forwarded-for, and
+// the proxy puts the real address at the end, so only the last entry is used.
+const ipOf = req => {
+  const parts = String(req.headers['x-forwarded-for'] || '').split(',').map(p => p.trim()).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : (req.socket.remoteAddress || '');
+};
+
+// The demo chat is public, so each address gets a fixed number of messages per window.
+const chatBuckets = new Map(); // ip -> {count, reset}
+function chatLimited(ip, limit = 20, windowMs = 5 * 60 * 1000) {
+  const now = Date.now();
+  let b = chatBuckets.get(ip);
+  if (!b || now > b.reset) { b = { count: 0, reset: now + windowMs }; chatBuckets.set(ip, b); }
+  b.count++;
+  if (chatBuckets.size > 5000) for (const [k, v] of chatBuckets) if (now > v.reset) chatBuckets.delete(k);
+  return b.count > limit;
+}
 
 async function sendToMeta(psid, text) {
   if (!PAGE_TOKEN) return console.log('[no PAGE_ACCESS_TOKEN] would send to', psid, ':', text);
@@ -82,6 +99,10 @@ async function adminApi(req, res, url, m) {
     const b = await body(req);
     const pw = String(b.password || '');
     if (!admin.isSet()) {
+      // A fresh deployment: the first password only counts with ADMIN_SETUP_TOKEN.
+      if (!admin.setupTokenOk(b.setup_token)) {
+        return send(res, 403, { error: 'This deployment has no owner yet. Set ADMIN_SETUP_TOKEN and enter it to create one.' });
+      }
       const err = admin.setPassword(pw);
       if (err) return send(res, 400, { error: err });
     } else if (!admin.passwordOk(pw)) {
@@ -188,9 +209,21 @@ const server = http.createServer(async (req, res) => {
     }
     return;
   }
+  if (m === 'GET' && url.pathname === '/api/chat/token') {
+    return send(res, 200, { token: chatToken.issue(), ttl_ms: chatToken.TTL_MS });
+  }
   if (m === 'POST' && url.pathname === '/api/chat') {
+    // The page asks for a token when it loads, and every address is limited, so the demo
+    // cannot be used as a free reply engine by a script.
+    if (chatLimited(ipOf(req))) return send(res, 429, { error: 'Too many messages. Try again in a few minutes.' });
+    const auth = String(req.headers.authorization || '');
+    if (!chatToken.valid(auth.startsWith('Bearer ') ? auth.slice(7) : '')) {
+      return send(res, 401, { error: 'Open the demo page to chat.' });
+    }
     const b = await body(req);
-    return send(res, 200, reply(String(b.id || 'web'), String(b.text || ''), 'web'));
+    const text = String(b.text || '');
+    if (text.length > 500) return send(res, 413, { error: 'That message is too long.' });
+    return send(res, 200, reply(String(b.id || 'web'), text, 'web'));
   }
 
   let file = url.pathname === '/' ? '/index.html' : url.pathname;

@@ -15,8 +15,10 @@ button{background:#7a3e5c;color:#fff;border:0;border-radius:20px;padding:0 18px;
 <form id="f"><input id="t" placeholder="اكتبي رسالتك..." autocomplete="off"><button>ابعت</button></form></div>
 <script>
 const id='w'+Math.random().toString(36).slice(2),log=document.getElementById('log');
+let chatToken='';fetch('/api/chat/token').then(r=>r.json()).then(d=>{chatToken=d.token||''}).catch(()=>{});
 function add(c,t){const d=document.createElement('div');d.className='m '+c;d.textContent=t;log.appendChild(d);log.scrollTop=1e9}
 add('bot','أهلاً بيكي 🌷 اسألي عن أي منتج أو اطلبي أوردر.');
 f.onsubmit=async e=>{e.preventDefault();const t=document.getElementById('t').value.trim();if(!t)return;add('me',t);document.getElementById('t').value='';
-const r=await fetch('/api/chat',{method:'POST',body:JSON.stringify({id,text:t})}).then(r=>r.json());add('bot',r.text)}
+const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json',...(chatToken?{Authorization:'Bearer '+chatToken}:{})},body:JSON.stringify({id,text:t})}).then(r=>r.json());
+add('bot',r.text||'معلش، مش قادرة أرد دلوقتي. جرّبي تاني بعد شوية 🌷')}
 </script></body></html>

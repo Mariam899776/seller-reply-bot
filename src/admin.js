@@ -43,6 +43,16 @@ function passwordOk(password) {
   return crypto.timingSafeEqual(Buffer.from(got, 'hex'), Buffer.from(saved.hash, 'hex'));
 }
 
+// The first password may only be created when the deployment's ADMIN_SETUP_TOKEN is
+// presented with it, so the first visitor of a fresh deployment cannot claim the dashboard.
+function setupTokenOk(given) {
+  const expected = process.env.ADMIN_SETUP_TOKEN || '';
+  if (!expected) return false;
+  const a = crypto.createHash('sha256').update(String(given || '')).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
 // First password set becomes the owner password; later calls change it.
 function setPassword(password) {
   if (typeof password !== 'string' || password.length < 6) return 'The password needs at least 6 characters.';
@@ -102,4 +112,4 @@ function state(req) {
   return { passwordSet: isSet(), authed: authed(req) };
 }
 
-module.exports = { state, authed, passwordOk, setPassword, issue, logout, loginLimited, cookieHeader, isSet };
+module.exports = { state, authed, passwordOk, setPassword, issue, logout, loginLimited, cookieHeader, isSet, setupTokenOk };
