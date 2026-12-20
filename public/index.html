@@ -4,21 +4,41 @@
 body{font-family:system-ui,sans-serif;background:#f3efe9;margin:0;display:flex;justify-content:center}
 #app{width:100%;max-width:440px;height:100vh;display:flex;flex-direction:column;background:#fff}
 header{background:#7a3e5c;color:#fff;padding:14px 16px;font-weight:600}
+header small{display:block;font-weight:400;opacity:.85;font-size:12px;margin-top:2px}
 #log{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:#faf7f4}
 .m{max-width:80%;padding:9px 12px;border-radius:14px;white-space:pre-wrap;line-height:1.5}
 .bot{background:#fff;border:1px solid #e6dfd6;align-self:flex-start}
 .me{background:#7a3e5c;color:#fff;align-self:flex-end}
+#chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 12px;background:#faf7f4}
+#chips button{background:#fff;color:#7a3e5c;border:1px solid #d9c9d3;border-radius:16px;padding:8px 12px;font-size:14px;cursor:pointer}
+#chips button:hover{background:#f6eef2}
 form{display:flex;gap:8px;padding:10px;border-top:1px solid #eee}
 input{flex:1;padding:11px;border:1px solid #ddd;border-radius:20px;font-size:16px}
-button{background:#7a3e5c;color:#fff;border:0;border-radius:20px;padding:0 18px;font-size:16px}
-</style></head><body><div id="app"><header>ستايل مريم - ديمو البوت</header><div id="log"></div>
-<form id="f"><input id="t" placeholder="اكتبي رسالتك..." autocomplete="off"><button>ابعت</button></form></div>
+form button{background:#7a3e5c;color:#fff;border:0;border-radius:20px;padding:0 18px;font-size:16px}
+</style></head><body><div id="app">
+<header>ستايل مريم - ديمو البوت<small>ده متجر تجريبي: اسألي عن الأسعار والمقاسات والشحن، أو اعملي أوردر كامل.</small></header>
+<div id="log"></div>
+<div id="chips">
+  <button data-q="بكام الهودي؟">بكام الهودي؟</button>
+  <button data-q="الشحن للقاهرة كام؟">الشحن للقاهرة كام؟</button>
+  <button data-q="المقاسات المتاحة إيه؟">المقاسات المتاحة إيه؟</button>
+  <button data-q="عايزه اطلب تيشيرت">عايزه اطلب تيشيرت</button>
+</div>
+<form id="f"><input id="t" placeholder="اكتبي رسالتك..." autocomplete="off"><button>ابعت</button></form>
+</div>
 <script>
-const id='w'+Math.random().toString(36).slice(2),log=document.getElementById('log');
-let chatToken='';fetch('/api/chat/token').then(r=>r.json()).then(d=>{chatToken=d.token||''}).catch(()=>{});
+const id='w'+Math.random().toString(36).slice(2),log=document.getElementById('log'),chips=document.getElementById('chips');
+let chatToken='',busy=false;fetch('/api/chat/token').then(r=>r.json()).then(d=>{chatToken=d.token||''}).catch(()=>{});
 function add(c,t){const d=document.createElement('div');d.className='m '+c;d.textContent=t;log.appendChild(d);log.scrollTop=1e9}
 add('bot','أهلاً بيكي 🌷 اسألي عن أي منتج أو اطلبي أوردر.');
-f.onsubmit=async e=>{e.preventDefault();const t=document.getElementById('t').value.trim();if(!t)return;add('me',t);document.getElementById('t').value='';
-const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json',...(chatToken?{Authorization:'Bearer '+chatToken}:{})},body:JSON.stringify({id,text:t})}).then(r=>r.json());
-add('bot',r.text||'معلش، مش قادرة أرد دلوقتي. جرّبي تاني بعد شوية 🌷')}
+async function send(text){
+  if(busy||!text)return;busy=true;chips.style.display='none';add('me',text);
+  try{
+    const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json',...(chatToken?{Authorization:'Bearer '+chatToken}:{})},body:JSON.stringify({id,text})}).then(r=>r.json());
+    add('bot',r.text||'معلش، مش قادرة أرد دلوقتي. جرّبي تاني بعد شوية 🌷');
+  }catch{add('bot','معلش، حصلت مشكلة في الاتصال. جرّبي تاني 🌷')}
+  busy=false;
+}
+document.getElementById('f').onsubmit=e=>{e.preventDefault();const t=document.getElementById('t').value.trim();document.getElementById('t').value='';send(t)};
+chips.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>send(b.dataset.q)));
 </script></body></html>
