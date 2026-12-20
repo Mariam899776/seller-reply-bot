@@ -1,4 +1,4 @@
-# بوت ردود لبائعي إنستجرام وفيسبوك (Seller Reply Bot)
+# Seller Reply Bot — reply bot for Instagram and Facebook sellers
 
 Egyptian Arabic chatbot for small online sellers. It answers price, size, color, delivery, payment and return questions from the shop's own data, takes orders step by step, validates the phone number, and saves confirmed orders in Postgres. Anything it does not know is handed to the owner instead of guessed.
 
