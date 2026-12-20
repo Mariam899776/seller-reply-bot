@@ -15,6 +15,10 @@
     <label class="field">Password
       <input id="password" type="password" autocomplete="current-password" required minlength="4">
     </label>
+    <label id="setupRow" class="hidden">Setup token
+      <input id="setupToken" type="password" autocomplete="off">
+      <span class="hint">The value of ADMIN_SETUP_TOKEN on this deployment. It is only asked for the first password.</span>
+    </label>
     <p class="err" id="loginErr" role="alert"></p>
     <button class="btn primary" type="submit">Sign in</button>
   </form>
