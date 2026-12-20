@@ -1,36 +1,32 @@
-// Questions the bot could not answer, kept for the owner to read in the dashboard.
+// Questions the bot could not answer, kept in Postgres for the owner to read in the dashboard.
 'use strict';
-const fs = require('fs');
-const path = require('path');
+const { q, T } = require('./db');
 
 const MAX = 300;
-const file = () => process.env.HANDOFFS_FILE || path.join(__dirname, '..', 'data', 'handoffs.json');
 
-function readAll() {
-  try {
-    const rows = JSON.parse(fs.readFileSync(file(), 'utf8'));
-    return Array.isArray(rows) ? rows : [];
-  } catch { return []; }
+async function readAll() {
+  const r = await q(
+    `select id, created_at as time, channel, customer_id, body as text from ${T('handoffs')}
+      order by created_at asc, id asc limit ${MAX}`
+  );
+  return r.rows;
 }
 
-function logHandoff(entry) {
-  const rows = readAll();
-  rows.push({
-    time: new Date().toISOString(),
-    channel: String(entry.channel || 'web').slice(0, 20),
-    customerId: String(entry.customerId || '').slice(0, 60),
-    text: String(entry.text || '').slice(0, 400)
-  });
-  const kept = rows.slice(-MAX);
+async function logHandoff(entry) {
   try {
-    fs.mkdirSync(path.dirname(file()), { recursive: true });
-    fs.writeFileSync(file(), JSON.stringify(kept, null, 2));
+    await q(
+      `insert into ${T('handoffs')} (channel, customer_id, body) values ($1,$2,$3)`,
+      [String(entry.channel || 'web').slice(0, 20), String(entry.customerId || '').slice(0, 60),
+        String(entry.text || '').slice(0, 400)]
+    );
+    // Keep the newest MAX rows so the table cannot grow without limit.
+    await q(`delete from ${T('handoffs')} where id not in
+              (select id from ${T('handoffs')} order by created_at desc, id desc limit ${MAX})`);
   } catch { /* never break a reply because logging failed */ }
-  return kept;
 }
 
-function clear() {
-  try { fs.writeFileSync(file(), '[]'); } catch { /* ignore */ }
+async function clear() {
+  try { await q('delete from ' + T('handoffs')); } catch { /* ignore */ }
 }
 
 module.exports = { logHandoff, readAll, clear };

@@ -1,22 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+const { fresh } = require('./helpers');
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'srb-chat-'));
-process.env.ORDERS_FILE = path.join(tmp, 'orders.csv');
-process.env.DATA_DIR = tmp;
-process.env.SHOP_FILE = path.join(tmp, 'shop.json');
-process.env.HANDOFFS_FILE = path.join(tmp, 'handoffs.json');
 process.env.ADMIN_SETUP_TOKEN = 'test-setup-token';
 delete process.env.ADMIN_PASSWORD;
-fs.copyFileSync(path.join(__dirname, '..', 'data', 'shop.json'), process.env.SHOP_FILE);
 
 const server = require('../src/server');
 
 let base;
 test.before(async () => {
+  await fresh();
   await new Promise((r) => server.listen(0, r));
   base = 'http://127.0.0.1:' + server.address().port;
 });
@@ -54,9 +47,7 @@ test('a caller from this machine creates the first owner password with no token'
   const login = (body) => fetch(base + '/api/admin/login', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
-  // The test talks to the server from the machine itself.
   assert.strictEqual((await login({ password: 'owner-pass-1' })).status, 200);
-  // Once it exists, the token is no longer part of signing in.
   assert.strictEqual((await login({ password: 'owner-pass-1' })).status, 200);
 });
 

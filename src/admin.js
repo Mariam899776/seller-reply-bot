@@ -1,35 +1,30 @@
-// Owner dashboard auth: first-run password (PBKDF2), signed session cookie, login rate limit.
+// Owner dashboard auth: owner password hashed with PBKDF2 and stored in Postgres,
+// a signed session cookie, and a login rate limit per address.
 'use strict';
-const fs = require('fs');
-const path = require('path');
 const crypto = require('crypto');
+const { q, T } = require('./db');
 
-const DATA_DIR = () => process.env.DATA_DIR || path.join(__dirname, '..', 'data');
-const AUTH_FILE = () => path.join(DATA_DIR(), 'admin.json');
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-const sessions = new Map();   // token -> expiresAt
 const loginBuckets = new Map(); // ip -> { count, reset }
-
-function readAuth() {
-  try { return JSON.parse(fs.readFileSync(AUTH_FILE(), 'utf8')); } catch { return {}; }
-}
-
-function writeAuth(obj) {
-  const dir = DATA_DIR();
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(AUTH_FILE(), JSON.stringify(obj, null, 2));
-}
 
 function hash(password, salt) {
   const s = salt || crypto.randomBytes(16).toString('hex');
   return { salt: s, hash: crypto.pbkdf2Sync(String(password), s, 120000, 32, 'sha256').toString('hex') };
 }
 
-function isSet() {
-  return Boolean(process.env.ADMIN_PASSWORD) || Boolean(readAuth().hash);
+async function readAuth() {
+  try {
+    const r = await q(`select salt, hash from ${T('admin_user')} where id = 1`);
+    return r.rows[0] || {};
+  } catch { return {}; }
 }
 
-function passwordOk(password) {
+async function isSet() {
+  if (process.env.ADMIN_PASSWORD) return true;
+  return Boolean((await readAuth()).hash);
+}
+
+async function passwordOk(password) {
   const given = String(password || '');
   if (!given || given.length > 200) return false;
   if (process.env.ADMIN_PASSWORD) {
@@ -37,7 +32,7 @@ function passwordOk(password) {
     const b = crypto.createHash('sha256').update(process.env.ADMIN_PASSWORD).digest();
     return crypto.timingSafeEqual(a, b);
   }
-  const saved = readAuth();
+  const saved = await readAuth();
   if (!saved.hash) return false;
   const got = hash(given, saved.salt).hash;
   return crypto.timingSafeEqual(Buffer.from(got, 'hex'), Buffer.from(saved.hash, 'hex'));
@@ -54,11 +49,15 @@ function setupTokenOk(given) {
 }
 
 // First password set becomes the owner password; later calls change it.
-function setPassword(password) {
+async function setPassword(password) {
   if (typeof password !== 'string' || password.length < 6) return 'The password needs at least 6 characters.';
   if (password.length > 200) return 'That password is too long.';
   const { salt, hash: h } = hash(password);
-  writeAuth({ salt, hash: h, setAt: new Date().toISOString() });
+  await q(
+    `insert into ${T('admin_user')} (id, salt, hash, set_at) values (1, $1, $2, now())
+     on conflict (id) do update set salt = excluded.salt, hash = excluded.hash, set_at = now()`,
+    [salt, h]
+  );
   return null;
 }
 
@@ -79,10 +78,24 @@ function loginLimited(ip) {
   return b.count > 10;
 }
 
-function issue() {
-  const t = crypto.randomBytes(24).toString('hex');
-  sessions.set(t, Date.now() + SESSION_TTL_MS);
-  return t;
+// The cookie carries its own expiry and signature instead of a server-side session, so a
+// host that runs several instances (or restarts one) still accepts a signed-in browser.
+// SESSION_SECRET can pin the key; otherwise it is derived from the stored password hash,
+// which changes whenever the password does and signs out every old cookie.
+async function secret() {
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  const row = await readAuth();
+  if (!row.hash) return null;
+  return crypto.createHash('sha256').update(row.salt + ':' + row.hash).digest('hex');
+}
+
+const sign = (payload, key) => crypto.createHmac('sha256', key).update(payload).digest('base64url');
+
+async function issue(now = Date.now()) {
+  const key = await secret();
+  if (!key) return '';
+  const exp = String(now + SESSION_TTL_MS);
+  return exp + '.' + sign(exp, key);
 }
 
 function cookies(req) {
@@ -103,22 +116,23 @@ function cookieHeader(req, value, maxAge) {
     (isSecure(req) ? '; Secure' : '');
 }
 
-function authed(req) {
-  const t = cookies(req).srb_admin;
-  if (!t) return false;
-  const exp = sessions.get(t);
-  if (!exp) return false;
-  if (exp < Date.now()) { sessions.delete(t); return false; }
-  return true;
+async function authed(req, now = Date.now()) {
+  const token = cookies(req).srb_admin;
+  if (!token) return false;
+  const [exp, mac] = String(token).split('.');
+  if (!exp || !mac || !/^\d+$/.test(exp)) return false;
+  if (Number(exp) < now) return false;
+  const key = await secret();
+  if (!key) return false;
+  const expected = sign(exp, key);
+  return mac.length === expected.length && crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(expected));
 }
 
-function logout(req) {
-  const t = cookies(req).srb_admin;
-  if (t) sessions.delete(t);
-}
+// Nothing is stored server-side, so signing out is the browser dropping the cookie.
+function logout() {}
 
-function state(req) {
-  return { passwordSet: isSet(), authed: authed(req) };
+async function state(req) {
+  return { passwordSet: await isSet(), authed: await authed(req) };
 }
 
 module.exports = { state, authed, passwordOk, setPassword, issue, logout, loginLimited, cookieHeader, isSet, setupTokenOk, setupAllowed };

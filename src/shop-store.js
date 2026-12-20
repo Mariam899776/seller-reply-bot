@@ -1,12 +1,16 @@
-// Shop data (products, prices, delivery, hours) with validation and a safe save.
-// The bot reads this same object, so admin edits take effect without a restart.
+// Shop data (products, prices, delivery, hours) with validation, stored in Postgres.
+// The bot reads the in-memory copy, and every save reloads it, so admin edits take
+// effect on the next message without a restart.
 'use strict';
-const fs = require('fs');
-const path = require('path');
+const { q, tx, T } = require('./db');
 
-const FILE = () => process.env.SHOP_FILE || path.join(__dirname, '..', 'data', 'shop.json');
-
-let shop = JSON.parse(fs.readFileSync(FILE(), 'utf8'));
+// The live shop object. It is filled from the database by load() and updated in place,
+// so anything holding a reference (the bot) sees the new prices immediately.
+const shop = {
+  name: '', currency: '', hours: '', location: '', payment: '', returns: '',
+  delivery: { default: { fee: 0, days: '' }, cities: {} },
+  products: []
+};
 
 const isStr = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 const strArr = v => Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 40)) : [];
@@ -84,18 +88,62 @@ function validate(input) {
   };
 }
 
-// Save: validate, write atomically, then update the shared object in place.
-function save(input) {
+// Read the shop and its products from the database into the live object.
+async function load() {
+  const [s, p] = await Promise.all([
+    q(`select name, currency, hours, location, payment, returns, delivery from ${T('shop')} where id = 1`),
+    q(`select id, name, aliases, price::float8 as price, sizes, colors, stock from ${T('products')} order by position asc, id asc`)
+  ]);
+  const row = s.rows[0] || {};
+  const next = {
+    name: row.name || '',
+    currency: row.currency || '',
+    hours: row.hours || '',
+    location: row.location || '',
+    payment: row.payment || '',
+    returns: row.returns || '',
+    delivery: row.delivery && typeof row.delivery === 'object' ? row.delivery : { default: { fee: 0, days: '' }, cities: {} },
+    products: p.rows.map(r => ({
+      id: r.id,
+      name: r.name,
+      aliases: r.aliases || [],
+      price: Number(r.price),
+      sizes: r.sizes || [],
+      colors: r.colors || [],
+      stock: r.stock && typeof r.stock === 'object' ? r.stock : {}
+    }))
+  };
+  Object.keys(shop).forEach(k => { delete shop[k]; });
+  Object.assign(shop, next);
+  return shop;
+}
+
+// Save: validate, write both tables in one transaction, then reload the live object.
+async function save(input) {
   const { errors, value } = validate(input);
   if (errors.length) return { errors };
-  const f = FILE();
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  const tmp = f + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n');
-  fs.renameSync(tmp, f);
-  Object.keys(shop).forEach(k => { if (!(k in value)) delete shop[k]; });
-  Object.assign(shop, value);
+  await tx(async c => {
+    await c.query(
+      `insert into ${T('shop')} (id, name, currency, hours, location, payment, returns, delivery, updated_at)
+       values (1, $1, $2, $3, $4, $5, $6, $7, now())
+       on conflict (id) do update set name = excluded.name, currency = excluded.currency, hours = excluded.hours,
+         location = excluded.location, payment = excluded.payment, returns = excluded.returns,
+         delivery = excluded.delivery, updated_at = now()`,
+      [value.name, value.currency, value.hours, value.location, value.payment, value.returns,
+        JSON.stringify(value.delivery)]
+    );
+    await c.query('delete from ' + T('products'));
+    for (let i = 0; i < value.products.length; i += 1) {
+      const p = value.products[i];
+      await c.query(
+        `insert into ${T('products')} (id, name, aliases, price, sizes, colors, stock, position)
+         values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [p.id, p.name, p.aliases, p.price, p.sizes, p.colors, JSON.stringify(p.stock), i]
+      );
+    }
+  });
+  await load();
   return { shop };
 }
 
-module.exports = { shop, save, validate, FILE };
+module.exports = { shop, load, save, validate };

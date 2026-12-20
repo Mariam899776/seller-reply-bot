@@ -5,8 +5,15 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test test/bot.test.js test/admin.test.js test/chat.test.js",
-    "chat": "node src/cli.js"
+    "test": "node --test --test-concurrency=1 test/bot.test.js test/admin.test.js test/chat.test.js",
+    "chat": "node src/cli.js",
+    "db:init": "node -e \"require('./src/db').init().then(()=>{console.log('tables ready');process.exit(0)}).catch(e=>{console.error(e.message);process.exit(1)})\""
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
 }

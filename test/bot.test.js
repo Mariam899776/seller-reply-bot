@@ -1,29 +1,35 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('fs'), os = require('os'), path = require('path');
-process.env.ORDERS_FILE = path.join(os.tmpdir(), 'orders-test-' + Date.now() + '.csv');
+const { fresh } = require('./helpers');
 const { reply } = require('../src/bot');
+const orders = require('../src/orders');
 
-test('price question', () => assert.match(reply('a', 'بكام الهودي؟').text, /450/));
-test('spelling variants', () => assert.match(reply('b', 'سعر التيشرت ايه').text, /220/));
-test('sold out size', () => assert.match(reply('c', 'الهودي مقاس XL موجود؟').text, /خلص/));
-test('delivery city', () => assert.match(reply('d', 'الشحن للزقازيق كام؟').text, /50/));
-test('unknown goes to owner', () => assert.strictEqual(reply('e', 'عندكم ماكينة قهوة؟').handoff, true));
-test('full order flow saves CSV', () => {
+test.before(fresh);
+
+test('price question', async () => assert.match((await reply('a', 'بكام الهودي؟')).text, /450/));
+test('spelling variants', async () => assert.match((await reply('b', 'سعر التيشرت ايه')).text, /220/));
+test('sold out size', async () => assert.match((await reply('c', 'الهودي مقاس XL موجود؟')).text, /خلص/));
+test('delivery city', async () => assert.match((await reply('d', 'الشحن للزقازيق كام؟')).text, /50/));
+test('unknown goes to owner', async () => assert.strictEqual((await reply('e', 'عندكم ماكينة قهوة؟')).handoff, true));
+
+test('full order flow saves the order in the database', async () => {
   const id = 'f';
-  reply(id, 'عايزه اطلب هودي');
-  reply(id, 'L');
-  reply(id, 'اسود');
-  reply(id, 'سارة أحمد');
-  assert.match(reply(id, '123').text, /مش صح/);
-  reply(id, '01012345678');
-  reply(id, 'الزقازيق');
-  const sum = reply(id, 'شارع الجلاء عمارة 5');
+  await reply(id, 'عايزه اطلب هودي');
+  await reply(id, 'L');
+  await reply(id, 'اسود');
+  await reply(id, 'سارة أحمد');
+  assert.match((await reply(id, '123')).text, /مش صح/);
+  await reply(id, '01012345678');
+  await reply(id, 'الزقازيق');
+  const sum = await reply(id, 'شارع الجلاء عمارة 5');
   assert.match(sum.text, /500/); // 450 + 50 shipping
-  const done = reply(id, 'تأكيد');
+  const done = await reply(id, 'تأكيد');
   assert.ok(done.orderSaved);
-  assert.match(fs.readFileSync(process.env.ORDERS_FILE, 'utf8'), /01012345678/);
+  const rows = await orders.readAll();
+  assert.ok(rows.some(o => o.phone === '01012345678' && o.total === 500 && o.status === 'new'));
 });
-test('cancel mid order', () => {
-  reply('g', 'عايز اطلب شنطة'); assert.match(reply('g', 'الغاء').text, /لغيت/);
+
+test('cancel mid order', async () => {
+  await reply('g', 'عايز اطلب شنطة');
+  assert.match((await reply('g', 'الغاء')).text, /لغيت/);
 });

@@ -9,12 +9,23 @@ const chatToken = require('./chat-token');
 const orders = require('./orders');
 const shopStore = require('./shop-store');
 const handoffs = require('./handoffs');
+const db = require('./db');
 
 const PORT = process.env.PORT || 3000;
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN || 'change-me';
 const PAGE_TOKEN = process.env.PAGE_ACCESS_TOKEN || '';
 const APP_SECRET = process.env.META_APP_SECRET || '';
 const PUBLIC = path.join(__dirname, '..', 'public');
+
+// The database and the shop copy are prepared once per process, before the first request.
+let booted = null;
+function boot() {
+  if (!booted) {
+    booted = (async () => { await db.init(); await shopStore.load(); })()
+      .catch(err => { booted = null; throw err; });
+  }
+  return booted;
+}
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -91,49 +102,56 @@ async function sendToMeta(psid, text) {
 // ---- owner dashboard API (everything under /api/admin except state/login is guarded) ----
 async function adminApi(req, res, url, m) {
   const p = url.pathname;
+  try { await boot(); } catch (err) {
+    console.error('[db]', err.message);
+    return send(res, 500, { error: 'The database is not reachable.' });
+  }
 
-  if (p === '/api/admin/state' && m === 'GET') return send(res, 200, admin.state(req));
+  if (p === '/api/admin/state' && m === 'GET') return send(res, 200, await admin.state(req));
 
   if (p === '/api/admin/login' && m === 'POST') {
     if (admin.loginLimited(ipOf(req))) return send(res, 429, { error: 'Too many attempts. Wait 5 minutes and try again.' });
     const b = await body(req);
     const pw = String(b.password || '');
-    if (!admin.isSet()) {
+    if (!(await admin.isSet())) {
       // A fresh deployment: the first password only counts with ADMIN_SETUP_TOKEN.
       if (!admin.setupAllowed(ipOf(req), b.setup_token)) {
         return send(res, 403, { error: 'This deployment has no owner yet. Set ADMIN_SETUP_TOKEN and enter it to create one.' });
       }
-      const err = admin.setPassword(pw);
+      const err = await admin.setPassword(pw);
       if (err) return send(res, 400, { error: err });
-    } else if (!admin.passwordOk(pw)) {
+    } else if (!(await admin.passwordOk(pw))) {
       return send(res, 401, { error: 'Wrong password.' });
     }
-    return send(res, 200, { ok: true }, { 'Set-Cookie': admin.cookieHeader(req, admin.issue(), 43200) });
+    const token = await admin.issue();
+    if (!token) return send(res, 500, { error: 'The dashboard key is not ready yet. Try again.' });
+    return send(res, 200, { ok: true }, { 'Set-Cookie': admin.cookieHeader(req, token, 43200) });
   }
 
   if (p === '/api/admin/logout' && m === 'POST') {
-    admin.logout(req);
+    admin.logout();
     return send(res, 200, { ok: true }, { 'Set-Cookie': admin.cookieHeader(req, '', 0) });
   }
 
-  if (!admin.authed(req)) return send(res, 401, { error: 'Please sign in.' });
+  if (!(await admin.authed(req))) return send(res, 401, { error: 'Please sign in.' });
 
   if (p === '/api/admin/password' && m === 'POST') {
     const b = await body(req);
-    if (!admin.passwordOk(String(b.current || ''))) return send(res, 401, { error: 'The current password is wrong.' });
-    const err = admin.setPassword(String(b.next || ''));
+    if (!(await admin.passwordOk(String(b.current || '')))) return send(res, 401, { error: 'The current password is wrong.' });
+    const err = await admin.setPassword(String(b.next || ''));
     if (err) return send(res, 400, { error: err });
     return send(res, 200, { ok: true });
   }
 
   if (p === '/api/admin/stats' && m === 'GET') {
-    return send(res, 200, { stats: orders.stats(), handoffs: handoffs.readAll().length, shop: shopStore.shop.name, currency: shopStore.shop.currency });
+    const [st, hs] = await Promise.all([orders.stats(), handoffs.readAll()]);
+    return send(res, 200, { stats: st, handoffs: hs.length, shop: shopStore.shop.name, currency: shopStore.shop.currency });
   }
 
   if (p === '/api/admin/orders' && m === 'GET') {
     const status = url.searchParams.get('status') || '';
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
-    let rows = orders.readAll().slice().reverse();
+    let rows = (await orders.readAll()).slice().reverse();
     if (status) rows = rows.filter(o => o.status === status);
     if (q) rows = rows.filter(o => [o.id, o.name, o.phone, o.city, o.product, o.address]
       .join(' ').toLowerCase().includes(q));
@@ -143,18 +161,18 @@ async function adminApi(req, res, url, m) {
   const statusMatch = /^\/api\/admin\/orders\/([^/]+)\/status$/.exec(p);
   if (statusMatch && m === 'POST') {
     const b = await body(req);
-    const r = orders.setStatus(decodeURIComponent(statusMatch[1]), String(b.status || ''));
+    const r = await orders.setStatus(decodeURIComponent(statusMatch[1]), String(b.status || ''));
     return r.error ? send(res, 400, r) : send(res, 200, r);
   }
 
   const orderMatch = /^\/api\/admin\/orders\/([^/]+)$/.exec(p);
   if (orderMatch && m === 'DELETE') {
-    const r = orders.remove(decodeURIComponent(orderMatch[1]));
+    const r = await orders.remove(decodeURIComponent(orderMatch[1]));
     return r.error ? send(res, 404, r) : send(res, 200, r);
   }
 
   if (p === '/api/admin/orders.csv' && m === 'GET') {
-    const rows = orders.readAll();
+    const rows = await orders.readAll();
     const cols = orders.COLS;
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
     const csv = '\uFEFF' + cols.join(',') + '\n' + rows.map(o => cols.map(c => q(o[c])).join(',')).join('\n') + '\n';
@@ -169,13 +187,16 @@ async function adminApi(req, res, url, m) {
 
   if (p === '/api/admin/shop' && m === 'PUT') {
     const b = await body(req);
-    const r = shopStore.save(b.shop || b);
+    const r = await shopStore.save(b.shop || b);
     return r.errors ? send(res, 400, { errors: r.errors }) : send(res, 200, { shop: r.shop });
   }
 
-  if (p === '/api/admin/handoffs' && m === 'GET') return send(res, 200, { handoffs: handoffs.readAll().slice().reverse() });
+  if (p === '/api/admin/handoffs' && m === 'GET') {
+    const rows = await handoffs.readAll();
+    return send(res, 200, { handoffs: rows.slice().reverse() });
+  }
 
-  if (p === '/api/admin/handoffs' && m === 'DELETE') { handoffs.clear(); return send(res, 200, { ok: true }); }
+  if (p === '/api/admin/handoffs' && m === 'DELETE') { await handoffs.clear(); return send(res, 200, { ok: true }); }
 
   return send(res, 404, { error: 'not found' });
 }
@@ -183,6 +204,10 @@ async function adminApi(req, res, url, m) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const m = req.method;
+  try { await boot(); } catch (err) {
+    console.error('[db]', err.message);
+    return send(res, 500, { error: 'The database is not reachable.' });
+  }
 
   if (url.pathname.startsWith('/api/admin')) return adminApi(req, res, url, m);
 
@@ -202,7 +227,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200); res.end('ok');
     for (const e of b.entry || []) for (const msg of e.messaging || []) {
       if (msg.message?.text && !msg.message.is_echo) {
-        const r = reply(msg.sender.id, msg.message.text, b.object === 'instagram' ? 'instagram' : 'facebook');
+        const r = await reply(msg.sender.id, msg.message.text, b.object === 'instagram' ? 'instagram' : 'facebook');
         await sendToMeta(msg.sender.id, r.text);
         if (r.handoff) console.log('[HANDOFF] customer', msg.sender.id, 'asked:', msg.message.text);
       }
@@ -223,7 +248,7 @@ const server = http.createServer(async (req, res) => {
     const b = await body(req);
     const text = String(b.text || '');
     if (text.length > 500) return send(res, 413, { error: 'That message is too long.' });
-    return send(res, 200, reply(String(b.id || 'web'), text, 'web'));
+    return send(res, 200, await reply(String(b.id || 'web'), text, 'web'));
   }
 
   let file = url.pathname === '/' ? '/index.html' : url.pathname;
@@ -244,8 +269,11 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
-  server.listen(PORT, () => console.log('http://localhost:' + PORT +
-    (admin.isSet() ? '' : ' (first password you set in /admin becomes the owner password)')));
+  boot().then(async () => {
+    const set = await admin.isSet();
+    server.listen(PORT, () => console.log('http://localhost:' + PORT +
+      (set ? '' : ' (the first password you set in /admin becomes the owner password)')));
+  }).catch(err => { console.error('Database error:', err.message); process.exit(1); });
 }
 
 module.exports = server;

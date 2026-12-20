@@ -1,83 +1,62 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'srb-admin-'));
-process.env.ORDERS_FILE = path.join(tmp, 'orders.csv');
-process.env.DATA_DIR = tmp;
-process.env.SHOP_FILE = path.join(tmp, 'shop.json');
-process.env.HANDOFFS_FILE = path.join(tmp, 'handoffs.json');
-fs.copyFileSync(path.join(__dirname, '..', 'data', 'shop.json'), process.env.SHOP_FILE);
+const { fresh, shopStore } = require('./helpers');
 
 const admin = require('../src/admin');
 const orders = require('../src/orders');
-const shopStore = require('../src/shop-store');
 const server = require('../src/server');
 
-test('first password becomes the owner password', () => {
-  assert.strictEqual(admin.isSet(), false);
-  assert.strictEqual(admin.setPassword('123'), 'The password needs at least 6 characters.');
-  assert.strictEqual(admin.setPassword('shop-pass-1'), null);
-  assert.strictEqual(admin.isSet(), true);
-  assert.strictEqual(admin.passwordOk('shop-pass-1'), true);
-  assert.strictEqual(admin.passwordOk('wrong-pass'), false);
-  assert.strictEqual(admin.passwordOk(''), false);
+test.before(fresh);
+
+test('first password becomes the owner password', async () => {
+  assert.strictEqual(await admin.isSet(), false);
+  assert.strictEqual(await admin.setPassword('123'), 'The password needs at least 6 characters.');
+  assert.strictEqual(await admin.setPassword('shop-pass-1'), null);
+  assert.strictEqual(await admin.isSet(), true);
+  assert.strictEqual(await admin.passwordOk('shop-pass-1'), true);
+  assert.strictEqual(await admin.passwordOk('wrong-pass'), false);
+  assert.strictEqual(await admin.passwordOk(''), false);
 });
 
-test('orders get an id and a status, and the CSV keeps the Arabic fields', () => {
-  const o = orders.saveOrder({ channel: 'instagram', customerId: 'u1', product: 'هودي قطن', size: 'L', color: 'أسود', qty: 2, name: 'سارة, أحمد', phone: '01012345678', city: 'القاهرة', address: 'شارع 9، عمارة 3', total: 945 });
+test('orders get an id and a status, and the Arabic fields survive the round trip', async () => {
+  const o = await orders.saveOrder({ channel: 'instagram', customerId: 'u1', product: 'هودي قطن', size: 'L', color: 'أسود', qty: 2, name: 'سارة, أحمد', phone: '01012345678', city: 'القاهرة', address: 'شارع 9، عمارة 3', total: 945 });
   assert.match(o.id, /^ORD-/);
   assert.strictEqual(o.status, 'new');
-  const rows = orders.readAll();
+  const rows = await orders.readAll();
   assert.strictEqual(rows.length, 1);
   assert.strictEqual(rows[0].name, 'سارة, أحمد');
   assert.strictEqual(rows[0].total, 945);
 });
 
-test('status change, stats and delete', () => {
-  orders.saveOrder({ product: 'تيشيرت أوفر سايز', qty: 1, name: 'منى', phone: '01099998888', city: 'الجيزة', address: 'الدقي', total: 265 });
-  const all = orders.readAll();
-  assert.strictEqual(orders.setStatus(all[0].id, 'shipped').order.status, 'shipped');
-  assert.match(orders.setStatus(all[0].id, 'nonsense').error, /Unknown status/);
-  const st = orders.stats();
+test('status change, stats and delete', async () => {
+  await orders.saveOrder({ product: 'تيشيرت أوفر سايز', qty: 1, name: 'منى', phone: '01099998888', city: 'الجيزة', address: 'الدقي', total: 265 });
+  const all = await orders.readAll();
+  assert.strictEqual((await orders.setStatus(all[0].id, 'shipped')).order.status, 'shipped');
+  assert.match((await orders.setStatus(all[0].id, 'nonsense')).error, /Unknown status/);
+  const st = await orders.stats();
   assert.strictEqual(st.total, 2);
   assert.strictEqual(st.byStatus.shipped, 1);
   assert.strictEqual(st.byStatus.new, 1);
   assert.strictEqual(st.revenue, 945 + 265);
-  assert.strictEqual(orders.remove(all[0].id).ok, true);
-  assert.strictEqual(orders.readAll().length, 1);
+  assert.strictEqual((await orders.remove(all[0].id)).ok, true);
+  assert.strictEqual((await orders.readAll()).length, 1);
 });
 
-test('a CSV from the old version (no id, no status) still loads', () => {
-  const old = '\uFEFF' + 'time,channel,customer_id,product,size,color,qty,name,phone,city,address,total\n' +
-    '"2026-12-01T10:00:00.000Z","web","x","هودي","M","أسود","1","نور","01000000000","القاهرة","عباس","510"\n';
-  const f = path.join(tmp, 'legacy.csv');
-  fs.writeFileSync(f, old);
-  const prev = process.env.ORDERS_FILE;
-  process.env.ORDERS_FILE = f;
-  const rows = orders.readAll();
-  process.env.ORDERS_FILE = prev;
-  assert.strictEqual(rows.length, 1);
-  assert.strictEqual(rows[0].name, 'نور');
-  assert.strictEqual(rows[0].status, 'new');
-  assert.ok(rows[0].id);
-});
-
-test('shop validation rejects bad prices and duplicate ids, and saves good edits', () => {
+test('shop validation rejects bad prices and duplicate ids, and saves good edits', async () => {
   const bad = { name: 'ستايل مريم', products: [{ id: 'a', name: 'هودي', price: 0 }, { id: 'a', name: 'تيشيرت', price: 200 }] };
   const r = shopStore.validate(bad);
   assert.ok(r.errors.some(e => /price/.test(e)));
   assert.ok(r.errors.some(e => /share the code/.test(e)));
-  assert.match(shopStore.save(bad).errors.join(' '), /price/);
+  assert.match((await shopStore.save(bad)).errors.join(' '), /price/);
 
-  const good = JSON.parse(fs.readFileSync(process.env.SHOP_FILE, 'utf8'));
+  const good = JSON.parse(JSON.stringify(shopStore.shop));
   good.products[0].price = 480;
-  const saved = shopStore.save(good);
+  const saved = await shopStore.save(good);
   assert.ok(saved.shop);
   assert.strictEqual(shopStore.shop.products[0].price, 480);
-  assert.strictEqual(JSON.parse(fs.readFileSync(process.env.SHOP_FILE, 'utf8')).products[0].price, 480);
+  // A second process (or a redeploy) reads the new price back from the database.
+  const reloaded = await shopStore.load();
+  assert.strictEqual(reloaded.products[0].price, 480);
 });
 
 test('the dashboard API guards every route and works after login', async () => {

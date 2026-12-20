@@ -86,7 +86,7 @@ ${o.qty} × ${o.productObj.name}${o.size ? ' - ' + o.size : ''}${o.color ? ' - '
 اكتبي "تأكيد" لتأكيد الأوردر أو "إلغاء".` };
 }
 
-function reply(customerId, text, channel = 'web') {
+async function reply(customerId, text, channel = 'web') {
   let s = sessions.get(customerId);
   if (!s) { s = { order: null, awaiting: null, confirm: false }; sessions.set(customerId, s); }
   const t = normalize(text);
@@ -98,7 +98,7 @@ function reply(customerId, text, channel = 'web') {
     if (s.confirm) {
       if (has(t, ['تاكيد', 'اكد', 'تمام', 'ok', 'اوكي', 'موافق', 'ايوه', 'اه'])) {
         const { total } = summary(o);
-        saveOrder({ channel, customerId, product: o.productObj.name, size: o.size, color: o.color, qty: o.qty,
+        await saveOrder({ channel, customerId, product: o.productObj.name, size: o.size, color: o.color, qty: o.qty,
           name: o.name, phone: o.phone, city: o.city, address: o.address, total });
         s.order = null; s.confirm = false;
         return { text: `تم تأكيد الأوردر ✅ المندوب هيكلمك قبل التوصيل. شكراً ليكي 💛`, handoff: false, orderSaved: true };
@@ -154,7 +154,7 @@ function reply(customerId, text, channel = 'web') {
   if (p) return { text: productInfo(p), handoff: false };
 
   // 3. Unknown -> hand off to the owner instead of guessing (and keep it for the dashboard)
-  logHandoff({ channel, customerId, text });
+  await logHandoff({ channel, customerId, text });
   return { text: 'خليني أحول سؤالك لصاحب المحل يرد عليكي في أقرب وقت 🙏', handoff: true };
 }
 
